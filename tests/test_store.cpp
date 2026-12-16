@@ -94,6 +94,26 @@ TEST(PeerStore, FreshnessWindow)
     EXPECT_EQ(store.list_fresh(kNow, 3 * 3600'000ULL).size(), 2u);
 }
 
+TEST(PeerStore, ListFreshWithLimit)
+{
+    ircbot::PeerStore store(":memory:");
+    // Five fresh peers with distinct last_seen (and a distinct port marker).
+    for (int i = 0; i < 5; ++i)
+        store.upsert(contact(static_cast<uint8_t>(i + 1),
+                             "10.0.0." + std::to_string(i + 1),
+                             static_cast<uint16_t>(4200 + i)),
+                     kNow + static_cast<uint64_t>(i));
+    EXPECT_EQ(store.count(), 5u);
+    // limit == 0: no cap (all five, backward compatible).
+    EXPECT_EQ(store.list_fresh(kNow + 4, 3600'000).size(), 5u);
+    // limit == 3: at most three, newest first (ORDER BY last_seen DESC).
+    const auto capped = store.list_fresh(kNow + 4, 3600'000, 3);
+    ASSERT_EQ(capped.size(), 3u);
+    EXPECT_EQ(capped[0].endpoint.port, 4204);
+    EXPECT_EQ(capped[1].endpoint.port, 4203);
+    EXPECT_EQ(capped[2].endpoint.port, 4202);
+}
+
 TEST(PeerStore, PruneRemovesStale)
 {
     ircbot::PeerStore store(":memory:");

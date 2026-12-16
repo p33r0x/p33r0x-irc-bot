@@ -32,6 +32,16 @@ namespace
 // loops (the overall budget is opts_.sasl_timeout_ms).
 constexpr int kSaslRecvTimeoutMs = 1000;
 
+// The maximum number of peer lines one list answer emits (flood guard: a
+// query can never make the bot send more than this, whatever the table
+// holds). Newest first (list_fresh orders by last_seen DESC).
+constexpr std::size_t kMaxListEntries = 200;
+
+// The global announcement rate limit: at most this many !p33r0x-seed
+// announcements are stored per second (a 1 s window). Bounds the table
+// growth to ~kMaxSeedsPerSecond * peer_ttl rows under a flood.
+constexpr std::uint32_t kMaxSeedsPerSecond = 20;
+
 // Wall-clock milliseconds (the store's last_seen basis; unix epoch).
 uint64_t system_now_ms()
 {
@@ -141,7 +151,10 @@ Bot::Bot(bootstrap::IrcConnection conn, PeerStore& store, BotOptions opts, std::
     conn_(std::move(conn)),
     store_(store),
     opts_(std::move(opts)),
-    clock_(clock != nullptr ? std::move(clock) : [] { return system_now_ms(); })
+    clock_(clock != nullptr ? std::move(clock) : [] { return system_now_ms(); }),
+    // Prune at most once per ttl/10 (the stale-row cleanup cadence).
+    // opts_ is declared before prune_interval_ms_, so it is initialized first.
+    prune_interval_ms_(opts_.peer_ttl_ms / 10)
 {
 }
 
@@ -256,17 +269,24 @@ bool Bot::handle_line(const std::string& line)
     IrcPrivmsg pm;
     if (!parse_privmsg(line, pm))
         return true; // not a PRIVMSG or malformed: ignore
+    const uint64_t now = clock_();
+    // Periodic stale-row cleanup (audit H3: prune ran only on list queries,
+    // so the table could grow unboundedly between them).
+    maybe_prune(now);
     const std::string_view body{ pm.body };
     if (body.rfind(bootstrap::kSeedCmd, 0) == 0)
     {
+        // Global seed rate limit (audit H3): bound an announcement flood.
+        if (!try_consume_seed_slot(now))
+            return true;
         dht::NodeContact contact;
         // max_age 0: the bot applies its own freshness (last_seen + ttl);
         // the client's announced ts only gates the format.
-        if (bootstrap::parse_announcement(pm.body, clock_(), 0, contact))
+        if (bootstrap::parse_announcement(pm.body, now, 0, contact))
         {
             try
             {
-                store_.upsert(contact, clock_());
+                store_.upsert(contact, now);
             }
             catch (const std::exception& e)
             {
@@ -301,7 +321,8 @@ bool Bot::send_list(const std::string& nick)
     try
     {
         store_.prune(now, opts_.peer_ttl_ms);
-        peers = store_.list_fresh(now, opts_.peer_ttl_ms);
+        // Capped + newest-first (audit H3: the list response is bounded).
+        peers = store_.list_fresh(now, opts_.peer_ttl_ms, kMaxListEntries);
     }
     catch (const std::exception& e)
     {
@@ -318,6 +339,40 @@ bool Bot::send_list(const std::string& nick)
     {
         return false; // the connection is dead
     }
+    return true;
+}
+
+void Bot::maybe_prune(uint64_t now)
+{
+    // At most once per prune_interval_ms_ (= ttl/10); a cheap time check
+    // when not due. The prune SQL itself is tested in test_store.
+    if (now < last_prune_ms_ + prune_interval_ms_)
+        return;
+    last_prune_ms_ = now;
+    try
+    {
+        store_.prune(now, opts_.peer_ttl_ms);
+    }
+    catch (const std::exception& e)
+    {
+        // A store failure must not kill the session.
+        std::cerr << "p33r0x-irc-bot: store error: " << e.what() << "\n";
+    }
+}
+
+bool Bot::try_consume_seed_slot(uint64_t now)
+{
+    // Fixed 1 s window: at most kMaxSeedsPerSecond announcements are stored
+    // per second. A flood beyond it is dropped (the table then stays bounded
+    // at ~kMaxSeedsPerSecond * peer_ttl rows even under sustained attack).
+    if (now >= seed_window_start_ + 1000)
+    {
+        seed_window_start_ = now;
+        seed_count_        = 0;
+    }
+    if (seed_count_ >= kMaxSeedsPerSecond)
+        return false; // over the limit: drop the announcement
+    ++seed_count_;
     return true;
 }
 

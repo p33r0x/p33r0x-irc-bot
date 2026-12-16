@@ -123,12 +123,20 @@ public:
      * \if RUSSIAN
      * \brief Список контактов, полученных не раньше чем за ttl_ms до
      *        now_ms (свежесть по last_seen).
+     *
+     * `limit` (0 — без капа, естественный порядок): при limit > 0 — не более
+     *        `limit` записей, свежайшие первыми (ORDER BY last_seen DESC).
+     *        Кап ограничивает размер ответа списка (защита от флуда).
      * \else
      * \brief The contacts received no earlier than ttl_ms before now_ms
      *        (freshness by last_seen).
+     *
+     * `limit` (0 — no cap, natural order): with limit > 0 — at most `limit`
+     *        entries, the freshest first (ORDER BY last_seen DESC). The cap
+     *        bounds the list response size (a flood guard).
      * \endif
      */
-    std::vector<dht::NodeContact> list_fresh(uint64_t now_ms, uint64_t ttl_ms) const;
+    std::vector<dht::NodeContact> list_fresh(uint64_t now_ms, uint64_t ttl_ms, std::size_t limit = 0) const;
 
     /**
      * \if RUSSIAN

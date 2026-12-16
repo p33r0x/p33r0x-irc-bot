@@ -112,14 +112,22 @@ void PeerStore::upsert(const dht::NodeContact& contact, uint64_t last_seen_ms)
         throw std::runtime_error("PeerStore: upsert failed");
 }
 
-std::vector<dht::NodeContact> PeerStore::list_fresh(uint64_t now_ms, uint64_t ttl_ms) const
+std::vector<dht::NodeContact> PeerStore::list_fresh(uint64_t now_ms, uint64_t ttl_ms, std::size_t limit) const
 {
     std::vector<dht::NodeContact> out;
     StmtGuard                     g;
-    const std::string sql = "SELECT node_id, host, port FROM peers WHERE last_seen >= ?";
+    // limit == 0: no cap, natural (insertion) order — backward compatible.
+    // limit > 0: newest first (last_seen DESC), capped at `limit` — the list
+    // response bound (a query can never make the bot emit more than `limit`
+    // peer lines, whatever the table holds).
+    std::string sql = "SELECT node_id, host, port FROM peers WHERE last_seen >= ?";
+    if (limit > 0)
+        sql += " ORDER BY last_seen DESC LIMIT ?";
     if (sqlite3_prepare_v2(db_, sql.c_str(), -1, &g.stmt, nullptr) != SQLITE_OK || g.stmt == nullptr)
         throw std::runtime_error("PeerStore: prepare list failed");
     sqlite3_bind_int64(g.stmt, 1, static_cast<sqlite3_int64>(cutoff_of(now_ms, ttl_ms)));
+    if (limit > 0)
+        sqlite3_bind_int64(g.stmt, 2, static_cast<sqlite3_int64>(limit));
     for (;;)
     {
         const int rc = sqlite3_step(g.stmt);

@@ -383,6 +383,32 @@ private:
 
     /**
      * \if RUSSIAN
+     * \brief Периодическая очистка устаревших строк (не чаще, чем раз в
+     *        prune_interval_ms_ = peer_ttl_ms/10). Защита от неограниченного
+     *        роста таблицы, пока list-запросы редки. Не бросает.
+     * \else
+     * \brief Periodic stale-row cleanup (at most once per prune_interval_ms_
+     *        = peer_ttl_ms/10). Guards against unbounded table growth while
+     *        list queries are rare. Does not throw.
+     * \endif
+     */
+    void maybe_prune(uint64_t now);
+
+    /**
+     * \if RUSSIAN
+     * \brief Rate-limit анонсов: глобальное окно в 1 с, не более
+     *        kMaxSeedsPerSecond анонсов в секунду. Ложь, если лимит исчерпан
+     *        (анонс отбрасывается).
+     * \else
+     * \brief The announcement rate limit: a global 1 s window, at most
+     *        kMaxSeedsPerSecond announcements per second. False when the
+     *        limit is exhausted (the announcement is dropped).
+     * \endif
+     */
+    bool try_consume_seed_slot(uint64_t now);
+
+    /**
+     * \if RUSSIAN
      * \brief SASL PLAIN-обмен (PLAN §5.8): CAP REQ :sasl, AUTHENTICATE
      *        PLAIN, челлендж, учётные данные base64("\0nick\0password"),
      *        результат 903/904/905, CAP END. Провал/нет ответа — не фатально
@@ -476,6 +502,38 @@ private:
      * \endif
      */
     std::map<std::string, uint64_t> last_list_ms_;
+    /**
+     * \if RUSSIAN
+     * \brief Время последнего prune (монотонные/unix-мс от clock_()).
+     * \else
+     * \brief The time of the last prune (clock_() ms).
+     * \endif
+     */
+    uint64_t last_prune_ms_ = 0;
+    /**
+     * \if RUSSIAN
+     * \brief Интервал prune: peer_ttl_ms/10 (вычисляется в конструкторе).
+     * \else
+     * \brief The prune interval: peer_ttl_ms/10 (computed in the ctor).
+     * \endif
+     */
+    uint64_t prune_interval_ms_ = 0;
+    /**
+     * \if RUSSIAN
+     * \brief Начало текущего 1-секундного окна rate-limit анонсов.
+     * \else
+     * \brief The start of the current 1 s seed rate-limit window.
+     * \endif
+     */
+    uint64_t seed_window_start_ = 0;
+    /**
+     * \if RUSSIAN
+     * \brief Число принятых анонсов в текущем окне rate-limit.
+     * \else
+     * \brief The announcements accepted in the current rate-limit window.
+     * \endif
+     */
+    uint32_t seed_count_ = 0;
 };
 
 } // namespace p33r0x::ircbot

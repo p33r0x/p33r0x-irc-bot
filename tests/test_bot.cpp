@@ -40,6 +40,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -319,6 +320,49 @@ TEST(Bot, ListCooldownSuppressesRepeat)
     drive_bot(*bot);
     // Two queries from the same nick within the cooldown: one answer set.
     EXPECT_EQ(count_of(mock.received(), std::string(bootstrap::kEndCmd)), 1u);
+}
+
+TEST(Bot, SeedRateLimitDropsExcess)
+{
+    ircbot::PeerStore store(":memory:");
+    // 30 distinct valid announcements on one connection with a fixed clock
+    // (a single rate-limit window): only kMaxSeedsPerSecond (20) may be
+    // stored — the excess is dropped (the unbounded-growth guard, audit H3).
+    std::vector<std::string>          script;
+    static constexpr std::string_view kHex = "0123456789abcdef";
+    for (int i = 0; i < 30; ++i)
+    {
+        std::string hex_id(64, '0');
+        hex_id[62] = kHex[(i >> 4) & 0xf];
+        hex_id[63] = kHex[i & 0xf];
+        script.push_back(":n!x@y PRIVMSG #p33r0x :" + std::string(bootstrap::kSeedCmd) + " "
+                         + hex_id + " 1700000000000 10.0.0." + std::to_string(i) + " 4200");
+    }
+    const MockIrcServer mock(script);
+    auto                bot = make_bot(mock, store, fixed_clock());
+    drive_bot(*bot);
+    EXPECT_EQ(store.count(), 20u); // kMaxSeedsPerSecond, not 30
+}
+
+TEST(Bot, ListResponseIsCapped)
+{
+    ircbot::PeerStore store(":memory:");
+    // Seed 250 fresh peers directly (bypassing the IRC seed rate limit).
+    static constexpr std::string_view kHex = "0123456789abcdef";
+    for (int i = 0; i < 250; ++i)
+    {
+        std::string hex_id(64, '0');
+        hex_id[62] = kHex[(i >> 4) & 0xf];
+        hex_id[63] = kHex[i & 0xf];
+        store.upsert(make_contact(hex_id, "10.0.0." + std::to_string(i % 250), 4200), kFixedNow);
+    }
+    EXPECT_EQ(store.count(), 250u);
+    const MockIrcServer mock({ ":alice!a@h PRIVMSG #p33r0x :" + std::string(bootstrap::kListCmd) });
+    auto                bot = make_bot(mock, store, fixed_clock());
+    drive_bot(*bot);
+    // The list response is capped at kMaxListEntries (200), newest-first.
+    EXPECT_EQ(count_of(mock.received(), std::string(bootstrap::kPeerCmd)), 200u);
+    EXPECT_TRUE(contains(mock.received(), "PRIVMSG alice :" + std::string(bootstrap::kEndCmd) + " 200"));
 }
 
 // --- SASL PLAIN (libera and similar networks require a bot to identify) ---
