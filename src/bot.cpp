@@ -208,9 +208,11 @@ bool Bot::sasl_wait_result(uint64_t deadline)
 
 void Bot::sasl_plain(const std::string& password)
 {
-    // Bound the receive side for the exchange (the caller sets its own
-    // timeouts after register_session returns).
-    conn_.set_timeouts(0, kSaslRecvTimeoutMs);
+    // Bound the receive side for the exchange; the send side stays bounded
+    // by kSendTimeoutMs so a server that stops reading cannot wedge the
+    // bot here (audit M5). The caller sets its own timeouts after
+    // register_session returns.
+    conn_.set_timeouts(kSendTimeoutMs, kSaslRecvTimeoutMs);
     try
     {
         conn_.send_line("CAP REQ :sasl");

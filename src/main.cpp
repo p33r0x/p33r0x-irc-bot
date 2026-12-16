@@ -173,6 +173,10 @@ void run_session(ircbot::Bot& bot)
             try
             {
                 bot.register_session();
+                // register_session may have bounded the receive timeout for
+                // SASL; restore the session-loop timeouts (poll-gated
+                // blocking receive, bounded send - audit M5).
+                bot.set_timeouts(ircbot::kSendTimeoutMs, 0);
             }
             catch (const net::NetError&)
             {
@@ -256,12 +260,15 @@ int main(int argc, char** argv)
                 bootstrap::IrcConnection conn =
                         bootstrap::IrcConnection::connect_to(cfg.server, cfg.port);
                 // Blocking receive; the session loop gates it with poll().
-                conn.set_timeouts(0, 0);
+                // The send side stays bounded (audit M5): a server that
+                // stops reading must not wedge the bot forever.
+                conn.set_timeouts(ircbot::kSendTimeoutMs, 0);
                 ircbot::Bot bot(std::move(conn), store, bopts);
                 bot.register_session();
                 // SASL may have bounded the receive timeout; the session
-                // loop is poll-gated, so it needs the blocking receive back.
-                bot.set_timeouts(0, 0);
+                // loop is poll-gated, so it needs the blocking receive
+                // back (the bounded send stays, audit M5).
+                bot.set_timeouts(ircbot::kSendTimeoutMs, 0);
                 std::cout << "connected; nick " << bot.nick() << ", channel " << cfg.channel << "\n";
                 run_session(bot);
             }

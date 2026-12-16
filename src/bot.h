@@ -66,6 +66,25 @@ namespace p33r0x::ircbot
 
 /**
  * \if RUSSIAN
+ * \brief Ограничение таймаута отправки соединения, мс.
+ *
+ * Если IRC-сервер (или атакующий посредник) перестаёт читать, send_line
+ * бросает в течение этого времени и сессия завершается переподключением
+ * (аудит M5: при send-timeout = 0 отправка блокировалась навсегда).
+ * Значение с большим запасом: нормальные команды бота - короткие строки.
+ * \else
+ * \brief The bounded connection send timeout, ms.
+ *
+ * If the IRC server (or an attacking middlebox) stops reading, send_line
+ * throws within this time and the session ends with a reconnect (audit M5:
+ * with send-timeout = 0 the send blocked forever). The value is generous:
+ * the bot's normal commands are short lines.
+ * \endif
+ */
+inline constexpr int kSendTimeoutMs = 5000;
+
+/**
+ * \if RUSSIAN
  * \brief Разобранный PRIVMSG: ник отправителя, цель, тело.
  * \else
  * \brief A parsed PRIVMSG: the sender nick, the target, the body.
@@ -221,9 +240,9 @@ std::string base64_encode(std::string_view data);
  *
  * register_session(): при непустом sasl_password сначала SASL PLAIN-обмен
  * (CAP REQ/AUTHENTICATE/CAP END; результат — в opts_.log), затем
- * NICK/USER/JOIN. На время SASL приём ограничивается таймаутом; после
- * register_session вызывающий сам выставляет нужные таймауты (см.
- * set_timeouts).
+ * NICK/USER/JOIN. На время SASL приём ограничивается таймаутом, отправка —
+ * kSendTimeoutMs; после register_session вызывающий сам выставляет нужные
+ * таймауты (см. set_timeouts).
  * \else
  * \brief The bot session: handling the connection lines.
  *
@@ -234,8 +253,8 @@ std::string base64_encode(std::string_view data);
  * register_session(): with a non-empty sasl_password it first runs the
  * SASL PLAIN exchange (CAP REQ/AUTHENTICATE/CAP END; the result goes to
  * opts_.log), then NICK/USER/JOIN. During the SASL the receive side is
- * bounded by the timeout; after register_session the caller sets the
- * timeouts it needs (see set_timeouts).
+ * bounded by the timeout and the send side by kSendTimeoutMs; after
+ * register_session the caller sets the timeouts it needs (see set_timeouts).
  * \endif
  */
 class Bot
