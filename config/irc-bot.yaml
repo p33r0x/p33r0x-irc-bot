@@ -1,0 +1,20 @@
+# p33r0x-irc-bot — configuration file (/etc/p33r0x/irc-bot.yaml).
+#
+# All keys are optional; the values below are the installed defaults.
+# A system install needs the database directory to exist (the package
+# creates it); without this file the built-in default db is ./p33r0x-peers.db.
+
+irc:
+  server: "irc.libera.chat"   # IRC server (plain TCP; TLS is not supported yet)
+  port: 6667                  # IRC port
+  nick: "p33r0x-bot"          # bot nick
+  channel: "#p33r0x"          # channel to join
+  # SASL PLAIN (libera and similar networks require a bot to identify).
+  # sasl_password_file takes precedence over sasl_password; keep the
+  # password file mode 600 (readable by the service user only).
+  sasl_password: ""           # NickServ password (inline; empty = no SASL)
+  sasl_password_file: ""      # path to a file whose first line is the password
+
+store:
+  path: "/var/lib/p33r0x/irc-bot/peers.db"  # SQLite database file
+  ttl_hours: 6                # announcement freshness TTL, hours

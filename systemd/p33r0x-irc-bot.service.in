@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Alexey Shvetsov <alexxyum@gmail.com>
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://gnu.org>.
+
+# p33r0x-irc-bot — the IRC rendezvous bot (PLAN §5.8).
+#
+# The binary path is templated by CMake (@CMAKE_INSTALL_FULL_BINDIR@). The
+# daemon reads /etc/p33r0x/irc-bot.yaml when present and falls back to its
+# built-in defaults when it is missing. The installed config points the
+# database at /var/lib/p33r0x/irc-bot/peers.db — the package must create
+# that directory (and, for production, a dedicated unprivileged user: add
+# User=/Group= below and chown the state directory).
+
+[Unit]
+Description=p33r0x IRC rendezvous bot
+Documentation=https://github.com/p33r0x/p33r0x-irc-bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=@CMAKE_INSTALL_FULL_BINDIR@/p33r0x-irc-bot
+Restart=on-failure
+RestartSec=5s
+# Hardening (safe without a dedicated user).
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
