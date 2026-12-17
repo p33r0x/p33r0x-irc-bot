@@ -232,6 +232,40 @@ std::string base64_encode(std::string_view data);
 
 /**
  * \if RUSSIAN
+ * \brief Является ли строка серверным numeric-ответом с данным кодом.
+ *
+ * Строка должна начинаться с ':' (префикс сервера), а следующий за ним
+ * токен до ближайшего пробела должен быть ровно кодом (иначе " 433 "
+ * внутри тела PRIVMSG триггерил бы nick-churn — аудит L1).
+ * \else
+ * \brief Whether the line is a server numeric reply with the given code.
+ *
+ * The line must start with ':' (the server prefix) and the token after it
+ * up to the next space must be exactly the code (otherwise " 433 " inside a
+ * PRIVMSG body would trigger nick-churn — audit L1).
+ * \endif
+ */
+bool is_numeric_reply(const std::string& line, std::string_view code);
+
+/**
+ * \if RUSSIAN
+ * \brief Санитизация строки для логов (аудит L2): печатаемый ASCII
+ *        (0x20–0x7E) остаётся как есть, остальные символы (control-символы,
+ *        ESC, CR, не-ASCII) заменяются на '?'. Ник приходит из
+ *        недоверенного wire-префикса и не должен внедрять terminal-
+ *        последовательности в лог оператора.
+ * \else
+ * \brief Sanitize a string for logging (audit L2): printable ASCII
+ *        (0x20-0x7E) stays as is, everything else (control characters, ESC,
+ *        CR, non-ASCII) is replaced with '?'. The nick comes from an
+ *        untrusted wire prefix and must not inject terminal sequences into
+ *        the operator log.
+ * \endif
+ */
+std::string sanitize_for_log(std::string_view s);
+
+/**
+ * \if RUSSIAN
  * \brief Сессия бота: обработка строк соединения.
  *
  * Владеет IrcConnection; не копируется и не перемещается. handle_line не
@@ -273,6 +307,20 @@ public:
         PeerStore&                store,
         BotOptions                opts  = {},
         std::function<uint64_t()> clock = nullptr);
+
+    /**
+     * \if RUSSIAN
+     * \brief Деструктор: затирает SASL-пароль в своей копии опций (аудит
+     *        L4). Копия вызывающего (BotOptions) не затрагивается — она
+     *        живёт до конца процесса и затирается там.
+     * \else
+     * \brief Destructor: wipes the SASL password in this copy of the
+     *        options (audit L4). The caller's copy (BotOptions) is not
+     *        touched — it lives until the end of the process and is wiped
+     *        there.
+     * \endif
+     */
+    ~Bot();
 
     /**
      * \if RUSSIAN

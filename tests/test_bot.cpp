@@ -227,6 +227,33 @@ TEST(IsValidNick, CharsetAndLength)
     EXPECT_FALSE(ircbot::is_valid_nick(std::string(65, 'a'))); // too long
 }
 
+// Audit L1: only a real server numeric matches; " 433 " inside a PRIVMSG
+// body (or any other non-numeric position) must not trigger the nick churn.
+TEST(IsNumericReply, ServerNumericOnly)
+{
+    EXPECT_TRUE(ircbot::is_numeric_reply(":server 433 nick :Cannot send to channel", "433"));
+    EXPECT_TRUE(ircbot::is_numeric_reply(":server 001 nick :Welcome", "001"));
+    EXPECT_TRUE(ircbot::is_numeric_reply(":server 433", "433")); // code is the whole line tail
+    // The attack line: the code inside the PRIVMSG body.
+    EXPECT_FALSE(ircbot::is_numeric_reply(":x!y@z PRIVMSG #p33r0x :lol 433 lol", "433"));
+    EXPECT_FALSE(ircbot::is_numeric_reply("433 nick", "433"));              // no server prefix
+    EXPECT_FALSE(ircbot::is_numeric_reply(":server 4330 nick", "433"));     // longer token
+    EXPECT_FALSE(ircbot::is_numeric_reply(":server 999 nick :433", "433")); // in the trailing param
+}
+
+// Audit L2: control characters and non-ASCII in an untrusted nick are
+// replaced with '?' before logging.
+TEST(SanitizeForLog, ReplacesNonPrintable)
+{
+    EXPECT_EQ(ircbot::sanitize_for_log("alice_1"), "alice_1");
+    EXPECT_EQ(ircbot::sanitize_for_log("ev\x1b[1;31mil"), "ev?[1;31mil");
+    const std::string cr{ "a\rb" };
+    EXPECT_EQ(ircbot::sanitize_for_log(cr), "a?b");
+    const std::string utf8{ "\xd0\xb6" }; // non-ASCII bytes
+    EXPECT_EQ(ircbot::sanitize_for_log(utf8), "??");
+    EXPECT_EQ(ircbot::sanitize_for_log(""), "");
+}
+
 // --- Bot session against the mock server ---
 
 TEST(Bot, StoresAnnouncementFromChannel)

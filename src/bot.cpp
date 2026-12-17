@@ -16,6 +16,8 @@
 
 #include "bot.h"
 
+#include "crypto/gost.h"
+
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -147,6 +149,35 @@ bool is_valid_nick(const std::string& nick)
                                });
 }
 
+bool is_numeric_reply(const std::string& line, std::string_view code)
+{
+    // ":server 433 nick :text" — the code must be the whole token right
+    // after the server prefix; " 433 " anywhere else (e.g. inside a PRIVMSG
+    // body) must not match (audit L1).
+    if (line.size() < 2 || line[0] != ':')
+        return false;
+    const std::size_t sp = line.find(' ');
+    if (sp == std::string::npos)
+        return false;
+    const std::size_t start = sp + 1;
+    if (line.find(code, start) != start)
+        return false;
+    return start + code.size() == line.size() || line[start + code.size()] == ' ';
+}
+
+std::string sanitize_for_log(std::string_view s)
+{
+    // Audit L2: keep printable ASCII, replace everything else (control
+    // characters, ESC, CR, non-ASCII) with '?' — the nick comes from an
+    // untrusted wire prefix and must not inject terminal sequences into the
+    // operator log.
+    std::string out;
+    out.reserve(s.size());
+    for (const char c : s)
+        out.push_back((c >= 0x20 && c <= 0x7E) ? c : '?');
+    return out;
+}
+
 Bot::Bot(bootstrap::IrcConnection conn, PeerStore& store, BotOptions opts, std::function<uint64_t()> clock) :
     conn_(std::move(conn)),
     store_(store),
@@ -156,6 +187,14 @@ Bot::Bot(bootstrap::IrcConnection conn, PeerStore& store, BotOptions opts, std::
     // opts_ is declared before prune_interval_ms_, so it is initialized first.
     prune_interval_ms_(opts_.peer_ttl_ms / 10)
 {
+}
+
+Bot::~Bot()
+{
+    // Audit L4: wipe the SASL password in this copy of the options; the
+    // caller's BotOptions lives until the end of the process and is wiped
+    // there (main.cpp).
+    crypto::secure_zeroize(opts_.sasl_password);
 }
 
 void Bot::register_session()
@@ -235,15 +274,20 @@ void Bot::sasl_plain(const std::string& password)
         payload += opts_.nick;
         payload += '\0';
         payload += password;
+        // Audit L4: the credential material is wiped after the send.
+        std::string b64 = base64_encode(payload);
+        crypto::secure_zeroize(payload);
         try
         {
-            conn_.send_line("AUTHENTICATE " + base64_encode(payload));
+            conn_.send_line("AUTHENTICATE " + b64);
             ok = sasl_wait_result(deadline);
         }
         catch (const net::NetError&)
         {
+            crypto::secure_zeroize(b64);
             return; // the connection is gone
         }
+        crypto::secure_zeroize(b64);
     }
     try
     {

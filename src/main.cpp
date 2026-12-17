@@ -35,6 +35,7 @@
 #include "bootstrap/irc.h"
 #include "bot.h"
 #include "config.h"
+#include "crypto/gost.h"
 #include "net/tcp.h" // NetError
 #include "store.h"
 
@@ -55,6 +56,7 @@
 namespace ircbot    = p33r0x::ircbot;
 namespace bootstrap = p33r0x::bootstrap;
 namespace net       = p33r0x::net;
+namespace crypto    = p33r0x::crypto;
 
 #ifndef P33R0X_VERSION
 #    define P33R0X_VERSION "0.0.0" // NOLINT(cppcoreguidelines-macro-usage)
@@ -157,12 +159,14 @@ void run_session(ircbot::Bot& bot)
         {
             const std::string_view body{ pm.body };
             if (body.rfind(bootstrap::kSeedCmd, 0) == 0)
-                std::cout << "announcement command from " << pm.nick << "\n";
+                std::cout << "announcement command from " << ircbot::sanitize_for_log(pm.nick) << "\n";
             else if (bootstrap::is_list_query(pm.body))
-                std::cout << "list query from " << pm.nick << "\n";
+                std::cout << "list query from " << ircbot::sanitize_for_log(pm.nick) << "\n";
         }
-        // 433: the nick is taken — bump it and re-register.
-        if (line.find(" 433 ") != std::string::npos)
+        // 433: the nick is taken — bump it and re-register. Only a real
+        // server numeric matches (audit L1: " 433 " inside a PRIVMSG body
+        // must not trigger the churn).
+        if (ircbot::is_numeric_reply(line, "433"))
         {
             if (nick_bumps < kMaxNickBumps)
                 bot.set_nick(bot.nick() + "_");
@@ -237,14 +241,17 @@ int main(int argc, char** argv)
 
     try
     {
-        const ircbot::BotConfig cfg = ircbot::load_config(config_path, explicit_config);
+        ircbot::BotConfig cfg = ircbot::load_config(config_path, explicit_config);
         ircbot::PeerStore       store(cfg.db_path);
         ircbot::BotOptions      bopts;
         bopts.nick          = cfg.nick;
         bopts.channel       = cfg.channel;
         bopts.peer_ttl_ms   = static_cast<uint64_t>(cfg.ttl_hours) * 3600 * 1000;
         bopts.sasl_password = cfg.sasl_password;
-        bopts.log           = [](const std::string& line) { std::cout << line << "\n"; };
+        // Audit L4: the config copy dies here; the bot keeps its own copy
+        // (wiped when each Bot dies and at shutdown below).
+        crypto::secure_zeroize(cfg.sasl_password);
+        bopts.log = [](const std::string& line) { std::cout << line << "\n"; };
 
         std::cout << "p33r0x-irc-bot " << P33R0X_VERSION << " starting; peers: " << store.count() << "\n";
         static_cast<void>(std::signal(SIGINT, handle_signal));
@@ -285,6 +292,9 @@ int main(int argc, char** argv)
             sleep_stop(backoff_ms);
             backoff_ms = backoff_ms * 2 > kMaxBackoffMs ? kMaxBackoffMs : backoff_ms * 2;
         }
+        // Audit L4: wipe the persistent password copy at shutdown (the
+        // YAML-tree copy is yaml-cpp internal and out of reach).
+        crypto::secure_zeroize(bopts.sasl_password);
         std::cout << "stopped" << "\n";
         return 0;
     }
