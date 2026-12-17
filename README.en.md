@@ -8,6 +8,10 @@ low-infrastructure peer catalog. The bot joins a channel, stores the
 queries by private message (`!p33r0x-peer` lines + `!p33r0x-end`), so the
 list is not exposed in the channel.
 
+By default the bot works in the **#p33r0x** channel on the
+**irc.libera.chat** network (server and channel are configurable — see
+the Configuration section below).
+
 The bot is a **candidate catalogue**: it does not authenticate peers and
 does not sign answers — trust in a node is established by the fingerprint
 check in the p33r0x handshake (PLAN §3.4). Announcements carry no signature
