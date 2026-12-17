@@ -29,7 +29,8 @@ so both sides share one source of truth.
 ## Building
 
 Requirements: CMake >= 3.28, a C++20 compiler, the **p33r0x core** library
-(`p33r0x::core` CMake package), SQLite3, yaml-cpp, GoogleTest (tests).
+(`p33r0x::core` CMake package), SQLite3, yaml-cpp, GoogleTest (tests),
+doxygen (optional, for the `doc` target).
 
 The core is found via its native CMake package. For a system-wide install
 nothing special is needed; for a staged/local core install point
@@ -110,6 +111,18 @@ dedicated unprivileged user: create it (the package owns that), add
 `User=`/`Group=` to the unit, and make sure the database directory
 (`/var/lib/p33r0x/irc-bot/`) and the SASL password file are owned by it
 (password file mode `600`).
+
+## Documentation
+
+API documentation (Doxygen) is built in both languages at once:
+
+```sh
+cmake --build build/dev --target doc     # EN + RU
+cmake --build build/dev --target doc-en  # English only
+cmake --build build/dev --target doc-ru  # Russian only
+```
+
+Result: `build/dev/docs/en/html` and `build/dev/docs/ru/html`.
 
 ## Security notes
 

@@ -157,3 +157,41 @@ if(P33R0X_BUILD_TESTS)
   endif()
   gtest_discover_tests(test_config)
 endif()
+
+# ---------------------------------------------------------------------------
+# Doxygen documentation — separate `doc` targets (not part of ALL).
+# Both languages are built at once: EN (docs/en/html) and RU (docs/ru/html).
+#   ENABLED_SECTIONS selects which \if-block to render (RUSSIAN or empty=EN);
+#   OUTPUT_LANGUAGE translates Doxygen's boilerplate strings.
+# Targets: `doc` (both), `doc-en`, `doc-ru` (individually).
+# ---------------------------------------------------------------------------
+find_program(P33R0X_DOXYGEN_EXECUTABLE doxygen)
+if(P33R0X_DOXYGEN_EXECUTABLE)
+  foreach(_lang en ru)
+    if(_lang STREQUAL "en")
+      set(P33R0X_DOC_LANG "English")
+      set(P33R0X_DOX_SECTIONS "")
+    else()
+      set(P33R0X_DOC_LANG "Russian")
+      set(P33R0X_DOX_SECTIONS "RUSSIAN")
+    endif()
+    set(P33R0X_DOX_DIR ${_lang})
+    configure_file(${CMAKE_CURRENT_SOURCE_DIR}/cmake/Doxyfile.in
+                   ${CMAKE_CURRENT_BINARY_DIR}/Doxyfile-${_lang} @ONLY)
+    add_custom_target(doc-${_lang}
+      COMMAND ${CMAKE_COMMAND} -E make_directory
+              ${CMAKE_CURRENT_BINARY_DIR}/docs/${_lang}
+      COMMAND ${P33R0X_DOXYGEN_EXECUTABLE}
+              ${CMAKE_CURRENT_BINARY_DIR}/Doxyfile-${_lang}
+      WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+      COMMENT "p33r0x-irc-bot API docs (${P33R0X_DOC_LANG}) -> docs/${_lang}/html"
+      VERBATIM)
+  endforeach()
+  unset(P33R0X_DOC_LANG)
+  unset(P33R0X_DOX_SECTIONS)
+  unset(P33R0X_DOX_DIR)
+  add_custom_target(doc DEPENDS doc-en doc-ru)
+else()
+  message(
+    STATUS "doxygen not found — targets 'doc'/'doc-en'/'doc-ru' disabled")
+endif()

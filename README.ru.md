@@ -28,7 +28,8 @@ p33r0x (PLAN §3.4). Анонсы по замыслу не подписываю�
 ## Сборка
 
 Требования: CMake >= 3.28, компилятор C++20, библиотека **p33r0x core**
-(CMake-пакет `p33r0x::core`), SQLite3, yaml-cpp, GoogleTest (тесты).
+(CMake-пакет `p33r0x::core`), SQLite3, yaml-cpp, GoogleTest (тесты),
+doxygen (опционально, для цели `doc`).
 
 Ядро находится через его нативный CMake-пакет. Для системной установки
 ничего особенного не нужно; для staged/локальной установки ядра укажите
@@ -110,6 +111,18 @@ sudo systemctl enable --now p33r0x-irc-bot
 пакета), добавьте `User=`/`Group=` в юнит и проследите, чтобы каталог базы
 данных (`/var/lib/p33r0x/irc-bot/`) и файл SASL-пароля принадлежали ему
 (файл пароля — права `600`).
+
+## Документация
+
+API-документация (Doxygen) строится на двух языках сразу:
+
+```sh
+cmake --build build/dev --target doc     # EN + RU
+cmake --build build/dev --target doc-en  # только английский
+cmake --build build/dev --target doc-ru  # только русский
+```
+
+Результат: `build/dev/docs/en/html` и `build/dev/docs/ru/html`.
 
 ## Замечания по безопасности
 
