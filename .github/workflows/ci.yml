@@ -13,8 +13,9 @@ on:
 # config).
 #
 # Same environment notes as the core CI: hosted ubuntu-latest runners,
-# gost-engine built from the upstream tarball with the Gentoo ebuild
-# flags, OpenSSL >= 3.4 from the distro.
+# gost-engine cloned from upstream (v3.0.5 tag, --recurse-submodules for
+# the libprov provider sources) with the Gentoo ebuild flags, OpenSSL
+# >= 3.4 from the distro.
 
 jobs:
   test:
@@ -38,7 +39,11 @@ jobs:
 
       - name: Build and install gost-engine
         run: |
-          curl -sSL https://github.com/gost-engine/engine/archive/refs/tags/v3.0.5.tar.gz | tar -xz -C /tmp
+          # A shallow clone of the tag fetches the libprov submodule at the
+          # commit the engine repo pins (the tag archives lack submodule
+          # contents; the Gentoo ebuild downloads a second tarball for it).
+          git clone --depth 1 --branch v3.0.5 --recurse-submodules \
+            https://github.com/gost-engine/engine.git /tmp/engine-3.0.5
           cmake -S /tmp/engine-3.0.5 -B /tmp/engine-build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX=/usr \
