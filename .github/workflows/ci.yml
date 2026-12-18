@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# The bot links the installed p33r0x-core package (find_package), so the
+# workflow checks out the core repository alongside, builds and installs
+# it into a workspace prefix, then points the bot at that prefix with
+# CMAKE_PREFIX_PATH and runs the dev build with its tests (store, bot,
+# config).
+#
+# Same environment notes as the core CI: hosted ubuntu-latest runners,
+# gost-engine built from the upstream tarball with the Gentoo ebuild
+# flags, OpenSSL >= 3.4 from the distro.
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out the core library
+        uses: actions/checkout@v4
+        with:
+          repository: p33r0x/p33r0x
+          path: p33r0x-core
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build pkg-config \
+            libssl-dev libyaml-cpp-dev libspdlog-dev libgtest-dev \
+            libsqlite3-dev gettext
+
+      - name: Build and install gost-engine
+        run: |
+          curl -sSL https://github.com/gost-engine/engine/archive/refs/tags/v3.0.5.tar.gz | tar -xz -C /tmp
+          cmake -S /tmp/engine-3.0.5 -B /tmp/engine-build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/usr \
+            -DCMAKE_INSTALL_LIBDIR=lib/x86_64-linux-gnu \
+            -DGOST_BUILD_ENGINE=OFF -DOPENSSL_ENGINES_DIR=unused
+          cmake --build /tmp/engine-build
+          sudo cmake --install /tmp/engine-build
+          # The provider must sit where the Test step points OPENSSL_MODULES.
+          test -f /usr/lib/x86_64-linux-gnu/ossl-modules/gostprov.so
+
+      - name: Build and install the core library
+        run: |
+          cmake -S p33r0x-core -B p33r0x-core/build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DP33R0X_BUILD_TESTS=OFF \
+            -DCMAKE_INSTALL_PREFIX="$PWD/p33r0x-core/prefix"
+          cmake --build p33r0x-core/build -j"$(nproc)"
+          cmake --install p33r0x-core/build
+
+      - name: Configure
+        run: cmake --preset dev -DCMAKE_PREFIX_PATH="$PWD/p33r0x-core/prefix"
+
+      - name: Build
+        run: cmake --build build/dev -j"$(nproc)"
+
+      - name: Test
+        env:
+          # Where the gost-engine step installed the GOST provider (the bot
+          # signs announcements with an identity key, so its tests may need
+          # it too).
+          OPENSSL_MODULES: /usr/lib/x86_64-linux-gnu/ossl-modules
+        run: ctest --test-dir build/dev -j"$(nproc)" --output-on-failure
