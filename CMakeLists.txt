@@ -176,6 +176,7 @@ if(P33R0X_DOXYGEN_EXECUTABLE)
       set(P33R0X_DOX_SECTIONS "RUSSIAN")
     endif()
     set(P33R0X_DOX_DIR ${_lang})
+    set(P33R0X_DOC_MAINPAGE ${CMAKE_CURRENT_SOURCE_DIR}/src/mainpage.md)
     configure_file(${CMAKE_CURRENT_SOURCE_DIR}/cmake/Doxyfile.in
                    ${CMAKE_CURRENT_BINARY_DIR}/Doxyfile-${_lang} @ONLY)
     add_custom_target(doc-${_lang}
@@ -190,6 +191,7 @@ if(P33R0X_DOXYGEN_EXECUTABLE)
   unset(P33R0X_DOC_LANG)
   unset(P33R0X_DOX_SECTIONS)
   unset(P33R0X_DOX_DIR)
+  unset(P33R0X_DOC_MAINPAGE)
   add_custom_target(doc DEPENDS doc-en doc-ru)
 else()
   message(
