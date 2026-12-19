@@ -2,6 +2,8 @@
 
 > English version: [README.en.md](README.en.md)
 
+Статус сборки: [![CI](https://github.com/p33r0x/p33r0x-irc-bot/actions/workflows/ci.yml/badge.svg)](https://github.com/p33r0x/p33r0x-irc-bot/actions/workflows/ci.yml)
+
 IRC-бот rendezvous для p33r0x (PLAN §5.8): публичный IRC-канал как
 низкоинфраструктурный каталог пиров. Бот входит в канал, хранит анонсы
 `!p33r0x-seed` в SQLite и отвечает на запросы `!p33r0x-list` личными

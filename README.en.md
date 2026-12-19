@@ -2,6 +2,8 @@
 
 > Русская версия: [README.ru.md](README.ru.md)
 
+Build status: [![CI](https://github.com/p33r0x/p33r0x-irc-bot/actions/workflows/ci.yml/badge.svg)](https://github.com/p33r0x/p33r0x-irc-bot/actions/workflows/ci.yml)
+
 The p33r0x IRC rendezvous bot (PLAN §5.8): a public IRC channel as a
 low-infrastructure peer catalog. The bot joins a channel, stores the
 `!p33r0x-seed` announcements in SQLite and answers the `!p33r0x-list`
