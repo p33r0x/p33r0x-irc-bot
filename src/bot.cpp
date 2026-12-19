@@ -236,9 +236,11 @@ bool Bot::sasl_wait_result(uint64_t deadline)
         std::string line;
         if (!conn_.recv_line(line))
             return false; // the connection is gone
-        if (line.find(" 903 ") != std::string::npos)
+        // Audit B10: anchor the numeric to the token right after the server
+        // prefix — a " 903 " inside a crafted line must not fake SASL success.
+        if (is_numeric_reply(line, "903"))
             return true;
-        if (line.find(" 904 ") != std::string::npos || line.find(" 905 ") != std::string::npos)
+        if (is_numeric_reply(line, "904") || is_numeric_reply(line, "905"))
             return false; // failure
         if (clock_() >= deadline)
             return false;

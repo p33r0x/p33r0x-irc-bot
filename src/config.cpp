@@ -20,6 +20,7 @@
 
 #include <yaml-cpp/yaml.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -62,31 +63,48 @@ std::string resolve_sasl_password(const YAML::Node& irc, const std::string& conf
     {
         const std::string pw_path =
                 yaml_as<std::string>(irc["sasl_password_file"], "irc.sasl_password_file", config_path);
-        if (pw_path.empty())
-            throw std::runtime_error("invalid irc.sasl_password_file in config " + config_path);
-        std::ifstream in(pw_path);
-        if (!in)
-            throw std::runtime_error("cannot read sasl password file " + pw_path);
-        std::string password;
-        std::getline(in, password); // the first line is the password
-        while (!password.empty()
-               && (password.back() == '\r' || password.back() == ' ' || password.back() == '\t'))
-            password.pop_back();
+        // An empty path means "no password file": the shipped config uses ""
+        // as the disabled default, so fall through to the inline value / no
+        // SASL instead of refusing to start (audit B3 — the old throw made the
+        // documented default a fail-closed startup failure).
+        if (!pw_path.empty())
+        {
+            std::ifstream in(pw_path);
+            if (!in)
+                throw std::runtime_error("cannot read sasl password file " + pw_path);
+            std::string password;
+            std::getline(in, password); // the first line is the password
+            while (!password.empty()
+                   && (password.back() == '\r' || password.back() == ' ' || password.back() == '\t'))
+                password.pop_back();
+            std::error_code ec;
+            // Reading the permissions: status().permissions() (std::filesystem
+            // has no get-permissions overload).
+            const auto perms = std::filesystem::status(pw_path, ec).permissions();
+            if (!ec
+                && (perms & (std::filesystem::perms::group_read | std::filesystem::perms::others_read))
+                           != std::filesystem::perms::none)
+            {
+                std::cerr << "warning: sasl password file " << pw_path
+                          << " is group/world-readable; consider chmod 600\n";
+            }
+            return password;
+        }
+    }
+    if (irc["sasl_password"])
+    {
+        // Audit B11: an inline password in a group/world-readable config is
+        // readable by all local users — warn (the file path gets the same
+        // warning above).
         std::error_code ec;
-        // Reading the permissions: status().permissions() (std::filesystem
-        // has no get-permissions overload).
-        const auto perms = std::filesystem::status(pw_path, ec).permissions();
+        const auto      perms = std::filesystem::status(config_path, ec).permissions();
         if (!ec
             && (perms & (std::filesystem::perms::group_read | std::filesystem::perms::others_read))
                        != std::filesystem::perms::none)
-        {
-            std::cerr << "warning: sasl password file " << pw_path
-                      << " is group/world-readable; consider chmod 600\n";
-        }
-        return password;
-    }
-    if (irc["sasl_password"])
+            std::cerr << "warning: irc.sasl_password is inline in a group/world-readable config "
+                      << config_path << "; consider chmod 600 or sasl_password_file\n";
         return yaml_as<std::string>(irc["sasl_password"], "irc.sasl_password", config_path);
+    }
     return {};
 }
 
@@ -136,6 +154,17 @@ BotConfig load_config(const std::string& path, bool explicit_path)
         // A channel starts with '#' (or '&' on some servers); anything else
         // would be sent as a bare JOIN and fail.
         if (cfg.channel.empty() || (cfg.channel[0] != '#' && cfg.channel[0] != '&'))
+            throw std::runtime_error("invalid irc.channel in config " + path);
+        // Audit B9: a channel carrying spaces/CR/newline/control characters
+        // would be injected into "JOIN " + channel. The config is trusted
+        // operator input, so this is defense in depth (mirrors is_valid_nick).
+        if (cfg.channel.size() > 64
+            || !std::ranges::all_of(cfg.channel,
+                                    [](char c)
+                                    {
+                                        const unsigned uc = static_cast<unsigned char>(c);
+                                        return uc >= 0x21 && uc <= 0x7e && c != ',';
+                                    }))
             throw std::runtime_error("invalid irc.channel in config " + path);
     }
     const YAML::Node store = root["store"];

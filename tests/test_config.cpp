@@ -201,8 +201,12 @@ TEST(BotConfig, SaslPasswordFileMissingThrows)
     EXPECT_THROW(ircbot::load_config(f.path(), true), std::runtime_error);
 }
 
-TEST(BotConfig, SaslPasswordFileEmptyPathThrows)
+TEST(BotConfig, SaslPasswordFileEmptyPathDisables)
 {
+    // An empty sasl_password_file means "no password file" (the shipped
+    // default): the config loads with no SASL password instead of throwing
+    // (audit B3).
     const TempFile f("irc:\n  sasl_password_file: \"\"\n");
-    EXPECT_THROW(ircbot::load_config(f.path(), true), std::runtime_error);
+    const auto     cfg = ircbot::load_config(f.path(), true);
+    EXPECT_TRUE(cfg.sasl_password.empty());
 }
