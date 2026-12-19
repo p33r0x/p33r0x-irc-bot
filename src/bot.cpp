@@ -44,6 +44,11 @@ constexpr std::size_t kMaxListEntries = 200;
 // growth to ~kMaxSeedsPerSecond * peer_ttl rows under a flood.
 constexpr std::uint32_t kMaxSeedsPerSecond = 20;
 
+// Global cap on list answers per second (audit B4): the per-nick cooldown is
+// bypassed by rotating nicks (one connection, many nicks), so the total
+// output rate is bounded too — each answer is up to kMaxListEntries lines.
+constexpr std::uint32_t kMaxListPerSecond = 5;
+
 // Wall-clock milliseconds (the store's last_seen basis; unix epoch).
 uint64_t system_now_ms()
 {
@@ -324,22 +329,25 @@ bool Bot::handle_line(const std::string& line)
     const std::string_view body{ pm.body };
     if (body.rfind(bootstrap::kSeedCmd, 0) == 0)
     {
-        // Global seed rate limit (audit H3): bound an announcement flood.
-        if (!try_consume_seed_slot(now))
-            return true;
         dht::NodeContact contact;
         // max_age 0: the bot applies its own freshness (last_seen + ttl);
         // the client's announced ts only gates the format.
+        // Audit B5: parse BEFORE consuming the rate-limit slot, so malformed
+        // announcements cannot burn the global budget and starve valid ones.
         if (bootstrap::parse_announcement(pm.body, now, 0, contact))
         {
-            try
+            // Global seed rate limit (audit H3): bound an announcement flood.
+            if (try_consume_seed_slot(now))
             {
-                store_.upsert(contact, now);
-            }
-            catch (const std::exception& e)
-            {
-                // A store failure must not kill the session.
-                std::cerr << "p33r0x-irc-bot: store error: " << e.what() << "\n";
+                try
+                {
+                    store_.upsert(contact, now);
+                }
+                catch (const std::exception& e)
+                {
+                    // A store failure must not kill the session.
+                    std::cerr << "p33r0x-irc-bot: store error: " << e.what() << "\n";
+                }
             }
         }
         return true;
@@ -364,6 +372,18 @@ bool Bot::send_list(const std::string& nick)
     }
     if (last_list_ms_.contains(nick))
         return true; // still cooling down: no answer
+    // Audit B4: a global cap on list answers — the per-nick cooldown above is
+    // bypassed by rotating nicks (one connection, many nicks), so bound the
+    // total output rate too. Checked before the per-nick stamp so a globally
+    // dropped answer does not consume the nick's cooldown.
+    if (now >= list_window_start_ + 1000)
+    {
+        list_window_start_ = now;
+        list_count_        = 0;
+    }
+    if (list_count_ >= kMaxListPerSecond)
+        return true; // over the global cap: no answer
+    ++list_count_;
     last_list_ms_[nick] = now;
     std::vector<dht::NodeContact> peers;
     try

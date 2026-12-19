@@ -103,17 +103,6 @@ void sleep_stop(uint64_t ms)
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
 }
 
-// A short random hex suffix for the nick-collision fallback.
-std::string random_suffix()
-{
-    std::random_device           rd;
-    static constexpr const char* kHex = "0123456789abcdef";
-    std::string                  s;
-    for (int i = 0; i < 4; ++i)
-        s.push_back(kHex[rd() % 16]);
-    return s;
-}
-
 // The default config path (the sysconfdir baked in at build time).
 std::string default_config_path()
 { return std::string(P33R0X_SYSCONFDIR "/p33r0x/irc-bot.yaml"); }
@@ -134,8 +123,7 @@ void print_usage(const std::string& config_path)
 // stops. Returns when the session ends.
 void run_session(ircbot::Bot& bot)
 {
-    const std::string base_nick  = bot.nick();
-    int               nick_bumps = 0;
+    int nick_bumps = 0;
     while (!g_stop.load())
     {
         pollfd pfd{};
@@ -168,10 +156,14 @@ void run_session(ircbot::Bot& bot)
         // must not trigger the churn).
         if (ircbot::is_numeric_reply(line, "433"))
         {
-            if (nick_bumps < kMaxNickBumps)
-                bot.set_nick(bot.nick() + "_");
-            else
-                bot.set_nick(base_nick + "_" + random_suffix());
+            // Audit B7: after the bounded nick bumps are exhausted, end the
+            // session instead of re-registering with a random suffix on every
+            // 433 — a malicious server could otherwise drive unbounded
+            // re-registration / output per session. The reconnect loop handles
+            // the recovery (with backoff).
+            if (nick_bumps >= kMaxNickBumps)
+                break;
+            bot.set_nick(bot.nick() + "_");
             ++nick_bumps;
             std::cout << "nick collision; retrying as " << bot.nick() << "\n";
             try
@@ -241,9 +233,9 @@ int main(int argc, char** argv)
 
     try
     {
-        ircbot::BotConfig cfg = ircbot::load_config(config_path, explicit_config);
-        ircbot::PeerStore       store(cfg.db_path);
-        ircbot::BotOptions      bopts;
+        ircbot::BotConfig  cfg = ircbot::load_config(config_path, explicit_config);
+        ircbot::PeerStore  store(cfg.db_path);
+        ircbot::BotOptions bopts;
         bopts.nick          = cfg.nick;
         bopts.channel       = cfg.channel;
         bopts.peer_ttl_ms   = static_cast<uint64_t>(cfg.ttl_hours) * 3600 * 1000;

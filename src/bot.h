@@ -601,6 +601,24 @@ private:
      * \endif
      */
     uint32_t seed_count_ = 0;
+    /**
+     * \if RUSSIAN
+     * \brief Начало текущего 1-секундного окна глобального rate-limit
+     *        ответов на список (аудит B4).
+     * \else
+     * \brief The start of the current 1 s global list-answer rate-limit
+     *        window (audit B4).
+     * \endif
+     */
+    uint64_t list_window_start_ = 0;
+    /**
+     * \if RUSSIAN
+     * \brief Число выданных ответов на список в текущем окне (аудит B4).
+     * \else
+     * \brief The list answers given in the current window (audit B4).
+     * \endif
+     */
+    uint32_t list_count_ = 0;
 };
 
 } // namespace p33r0x::ircbot
