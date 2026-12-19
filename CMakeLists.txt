@@ -73,6 +73,17 @@ if(P33R0X_ENABLE_CLANG_TIDY)
   set(CMAKE_CXX_CLANG_TIDY "${P33R0X_CLANG_TIDY}")
 endif()
 
+# Doc-only configure: skip every dependency check and every build target,
+# leaving only the Doxygen targets below — the documentation site and quick
+# doc checks use it (no p33r0x-core/SQLite3/yaml-cpp/GTest needed, nothing
+# is compiled; tests are skipped as well).
+option(P33R0X_DOCS_ONLY
+        "Configure only for the Doxygen documentation (no dependencies, no build targets)"
+        OFF)
+if(P33R0X_DOCS_ONLY)
+  message(STATUS "Doc-only configure: only the 'doc' targets are available")
+endif()
+
 # ---------------------------------------------------------------------------
 # Dependencies.
 #
@@ -84,43 +95,48 @@ endif()
 #   CMAKE_PREFIX_PATH=<core-prefix> cmake --preset dev
 # (see README.md).
 # ---------------------------------------------------------------------------
-find_package(p33r0x-core REQUIRED)
-find_package(SQLite3 REQUIRED)
-# yaml-cpp parses the daemon config (the same library the core uses for the
-# bootstrap config).
-find_package(yaml-cpp REQUIRED)
+if(NOT P33R0X_DOCS_ONLY)
+  find_package(p33r0x-core REQUIRED)
+  find_package(SQLite3 REQUIRED)
+  # yaml-cpp parses the daemon config (the same library the core uses for
+  # the bootstrap config).
+  find_package(yaml-cpp REQUIRED)
+endif()
 
 # ---------------------------------------------------------------------------
 # The daemon.
 # ---------------------------------------------------------------------------
-add_executable(p33r0x-irc-bot src/main.cpp src/bot.cpp src/store.cpp src/config.cpp)
-target_link_libraries(p33r0x-irc-bot PRIVATE p33r0x::core SQLite::SQLite3
-                      yaml-cpp::yaml-cpp)
-target_compile_definitions(p33r0x-irc-bot PRIVATE
-    P33R0X_VERSION="${PROJECT_VERSION}"
-    P33R0X_SYSCONFDIR="${CMAKE_INSTALL_FULL_SYSCONFDIR}")
-if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-  target_compile_options(p33r0x-irc-bot PRIVATE -Wall -Wextra)
+if(NOT P33R0X_DOCS_ONLY)
+  add_executable(p33r0x-irc-bot
+                 src/main.cpp src/bot.cpp src/store.cpp src/config.cpp)
+  target_link_libraries(p33r0x-irc-bot PRIVATE p33r0x::core SQLite::SQLite3
+                        yaml-cpp::yaml-cpp)
+  target_compile_definitions(p33r0x-irc-bot PRIVATE
+      P33R0X_VERSION="${PROJECT_VERSION}"
+      P33R0X_SYSCONFDIR="${CMAKE_INSTALL_FULL_SYSCONFDIR}")
+  if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(p33r0x-irc-bot PRIVATE -Wall -Wextra)
+  endif()
+
+  # FHS installation: the binary, the systemd unit (templated: the binary
+  # path is the install one) and the default configuration file.
+  install(TARGETS p33r0x-irc-bot RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
+  set(P33R0X_SYSTEMD_UNIT_DIR "lib/systemd/system" CACHE STRING
+      "systemd unit directory (Gentoo/Debian/Fedora: lib/systemd/system)")
+  configure_file(${CMAKE_CURRENT_SOURCE_DIR}/systemd/p33r0x-irc-bot.service.in
+                 ${CMAKE_CURRENT_BINARY_DIR}/p33r0x-irc-bot.service @ONLY)
+  install(FILES ${CMAKE_CURRENT_BINARY_DIR}/p33r0x-irc-bot.service
+          DESTINATION ${P33R0X_SYSTEMD_UNIT_DIR})
+  install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/config/irc-bot.yaml
+          DESTINATION ${CMAKE_INSTALL_SYSCONFDIR}/p33r0x)
 endif()
-
-# FHS installation: the binary, the systemd unit (templated: the binary
-# path is the install one) and the default configuration file.
-install(TARGETS p33r0x-irc-bot RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-
-set(P33R0X_SYSTEMD_UNIT_DIR "lib/systemd/system" CACHE STRING
-    "systemd unit directory (Gentoo/Debian/Fedora: lib/systemd/system)")
-configure_file(${CMAKE_CURRENT_SOURCE_DIR}/systemd/p33r0x-irc-bot.service.in
-               ${CMAKE_CURRENT_BINARY_DIR}/p33r0x-irc-bot.service @ONLY)
-install(FILES ${CMAKE_CURRENT_BINARY_DIR}/p33r0x-irc-bot.service
-        DESTINATION ${P33R0X_SYSTEMD_UNIT_DIR})
-install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/config/irc-bot.yaml
-        DESTINATION ${CMAKE_INSTALL_SYSCONFDIR}/p33r0x)
 
 # ---------------------------------------------------------------------------
 # Tests (GoogleTest, discovered by ctest).
 # ---------------------------------------------------------------------------
 option(P33R0X_BUILD_TESTS "Build p33r0x-irc-bot tests" ON)
-if(P33R0X_BUILD_TESTS)
+if(NOT P33R0X_DOCS_ONLY AND P33R0X_BUILD_TESTS)
   find_package(GTest REQUIRED)
   include(CTest)
   include(GoogleTest)
